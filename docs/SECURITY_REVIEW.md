@@ -89,7 +89,7 @@ Leyenda: **Severidad** Critical / High / Medium / Low · **Estado** fixed / acce
 
 | Hallazgo | Sev. | Estado |
 |----------|------|--------|
-| Secretos en env (Railway/Vercel) | — | accepted | No rotados en este PR |
+| Secretos en env (VPS / Vercel) | — | accepted | No rotados en este PR |
 | Variables requeridas | — | — | `DATABASE_URL`, `JWT_SECRET`, prod: `CLIENT_URL`, `STRIPE_*`, `STRIPE_WEBHOOK_SECRET` |
 
 ## Denial of Service / Rate limiting
@@ -129,7 +129,7 @@ Leyenda: **Severidad** Critical / High / Medium / Low · **Estado** fixed / acce
 
 ## Acciones manuales (despliegue)
 
-1. **Railway**
+1. **VPS (`deploy/api.env`)**
    - Confirmar `CLIENT_URL=https://nha-kinhon.vercel.app` (coma-separado si hay más orígenes).
    - Confirmar `STRIPE_WEBHOOK_SECRET` y endpoint webhook apuntando a `/api/stripe/webhook`.
    - Opcional dev local: `ALLOW_UNVERIFIED_PAYMENT_CONFIRM=true` **solo** en entornos no productivos sin Stripe.

@@ -1,28 +1,28 @@
 # Backend: prueba real con dispositivos (España / Guinea-Bissau)
 
-Guía para desplegar el API de Nha Kinhon en **Railway** con un entorno **staging** (Stripe test, Sentry opcional) y validar que la app nativa y la web pueden consumir el API sin pagos reales.
+Guía para exponer el API de Nha Kinhon en un entorno **staging** en el **VPS** (Docker Compose, ver [`VPS_DEPLOY.md`](VPS_DEPLOY.md)) con Stripe test y Sentry opcional, y validar que la app nativa y la web pueden consumir el API sin pagos reales.
 
 ## Resumen de entornos
 
-| Entorno | `APP_ENV` | `NODE_ENV` (Railway) | Clave Stripe (`STRIPE_SECRET_KEY`) |
-|---------|-----------|----------------------|-------------------------------------|
+| Entorno | `APP_ENV` | `NODE_ENV` (contenedor) | Clave Stripe (`STRIPE_SECRET_KEY`) |
+|---------|-----------|-------------------------|-------------------------------------|
 | Desarrollo local | *(vacío o `development`)* | `development` | `sk_test_…` permitido |
-| Staging Railway | **`staging`** | `production` | **solo** `sk_test_…` |
-| Producción Railway | **`production`** (default si no pones `APP_ENV`) | `production` | **solo** `sk_live_…` |
+| Staging VPS | **`staging`** | `production` | **solo** `sk_test_…` |
+| Producción VPS | **`production`** (default si no pones `APP_ENV`) | `production` | **solo** `sk_live_…` |
 
 Si `APP_ENV=production` (o no defines `APP_ENV` con `NODE_ENV=production`) y la clave empieza por `sk_test_`, el servidor **no arranca**. Si `APP_ENV=staging` y la clave es `sk_live_`, tampoco arranca.
 
 ## Variables de entorno (lista exacta)
 
-Crea estas variables en Railway (staging) o en tu `.env` local. Las marcadas con **\* obligatoria** deben existir siempre.
+Crea estas variables en `deploy/api.env` (staging en el VPS) o en tu `.env` local. Las marcadas con **\* obligatoria** deben existir siempre.
 
 ### Obligatorias (todos los entornos)
 
 | Variable | Descripción | Ejemplo |
 |----------|-------------|---------|
-| `DATABASE_URL` **\* | PostgreSQL (Railway plugin o Supabase) | `postgresql://user:pass@host:5432/railway?sslmode=require` |
+| `DATABASE_URL` **\* | PostgreSQL en contenedor (`postgres`) o remoto | `postgresql://user:pass@postgres:5432/nha_kinhon` |
 | `JWT_SECRET` **\* | Secreto para tokens (≥ 32 bytes hex) | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
-| `NODE_ENV` | En Railway suele ser `production` | `production` |
+| `NODE_ENV` | En el contenedor suele ser `production` | `production` |
 
 ### Identidad del entorno y Stripe (staging / prod)
 
@@ -67,32 +67,32 @@ Pueden quedar vacíos en staging; la app arranca igual salvo la función concret
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` |
 | `OSRM_URL` (rutas ETA; default servidor público OSRM) |
-| `ALLOW_UNVERIFIED_PAYMENT_CONFIRM` | Solo dev local sin Stripe; **nunca** en Railway prod |
+| `ALLOW_UNVERIFIED_PAYMENT_CONFIRM` | Solo dev local sin Stripe; **nunca** en producción VPS |
 
 ### Puerto
 
 | Variable | Default |
 |----------|---------|
-| `PORT` | `3000` (Railway inyecta el suyo) |
+| `PORT` | `3000` |
 
 ---
 
-## Crear staging en Railway
+## Crear staging en el VPS
 
-1. Duplica el servicio backend de producción o crea un **nuevo servicio** desde el mismo repo (`backend/` como root o monorepo según tu config).
-2. Añade un **PostgreSQL** dedicado a staging (no compartas la BD de producción).
-3. En **Variables**, configura la tabla anterior con `APP_ENV=staging` y claves **test** de Stripe.
-4. Build: `railway.json` ejecuta `npx prisma migrate deploy` en la fase build y `npm start` en deploy (que vuelve a ejecutar `prisma migrate deploy` antes de `node index.js`).
-5. Healthcheck: Railway usa `GET /api/health` (timeout 60 s).
+1. Clona el repo en el VPS (o usa otro directorio / otro `compose` project name) con **PostgreSQL dedicado** a staging (no compartas la BD de producción).
+2. Copia `deploy/db.env.example` / `deploy/api.env.example` y configura `APP_ENV=staging` con claves **test** de Stripe.
+3. `docker compose -f deploy/compose.yml up -d --build`.
+4. En NPM, un subdominio staging (p. ej. `api-staging.ejemplo.com`) hacia el mismo patrón `nha-kinhon-api:3000` en `proxy-net`.
+5. Healthcheck: `GET /api/health` (el `Dockerfile` incluye healthcheck interno; NPM puede usar la misma ruta).
 
 ---
 
 ## Webhook Stripe (modo test)
 
 1. En [Stripe Dashboard → Developers → Webhooks](https://dashboard.stripe.com/test/webhooks) (modo **Test**).
-2. **Add endpoint**: URL `https://<tu-dominio-railway-staging>/api/stripe/webhook`.
+2. **Add endpoint**: URL `https://<tu-dominio-staging>/api/stripe/webhook`.
 3. Eventos mínimos recomendados (según tu flujo actual): `payment_intent.succeeded`, `checkout.session.completed`, y los que ya uses para reembolsos si aplica en test.
-4. Copia el **Signing secret** (`whsec_…`) a `STRIPE_WEBHOOK_SECRET` en Railway staging.
+4. Copia el **Signing secret** (`whsec_…`) a `STRIPE_WEBHOOK_SECRET` en `deploy/api.env` de staging.
 
 Prueba local con Stripe CLI (opcional):
 
@@ -126,7 +126,7 @@ El historial actual (orden cronológico) en `backend/prisma/migrations/`:
 
 No hay migración SQL separada solo para avatar: el avatar de usuario ya existe desde `init`. La validación de avatar es lógica de API (data URL, ≤ 2 MB, magic bytes).
 
-Verificar en Railway o local:
+Verificar en el VPS staging o local:
 
 ```bash
 cd backend
@@ -197,7 +197,7 @@ cd backend && npm test
 ## Sentry
 
 1. Crea un proyecto **Node.js** en Sentry.
-2. Añade `SENTRY_DSN=https://…@….ingest.sentry.io/…` en Railway staging.
+2. Añade `SENTRY_DSN=https://…@….ingest.sentry.io/…` en `deploy/api.env` de staging.
 3. Despliega y provoca un error 5xx en staging (solo test) para verificar captura.
 4. Confirma en Sentry que no aparecen emails, teléfonos ni cabeceras `Authorization` en el evento.
 
@@ -227,4 +227,4 @@ Tras `npm run db:seed` en local (con `DATABASE_URL`):
 | Admin | `admin@nhakinhon.com` | `admin1234` |
 | Repartidor | `joao@example.com` | `123456` |
 
-En staging Railway, ejecuta el seed solo si lo necesitas (misma orden: migraciones primero).
+En staging VPS, ejecuta el seed solo si lo necesitas (misma orden: migraciones primero).

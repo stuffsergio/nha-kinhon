@@ -1,6 +1,8 @@
 # Plan de Despliegue a Producción
 
-Frontend → **Vercel** · Backend → **Railway** · Base de datos → **Supabase**
+Frontend → **Vercel** · Backend → **VPS (Docker Compose)** · Base de datos → **PostgreSQL 16 en el mismo VPS**
+
+Guía operativa actual del API: [`docs/VPS_DEPLOY.md`](docs/VPS_DEPLOY.md).
 
 ---
 
@@ -8,8 +10,7 @@ Frontend → **Vercel** · Backend → **Railway** · Base de datos → **Supaba
 
 - Cuenta en [GitHub](https://github.com)
 - Cuenta en [Vercel](https://vercel.com) (login con GitHub)
-- Cuenta en [Railway](https://railway.app) (login con GitHub)
-- Cuenta en [Supabase](https://supabase.com) (login con GitHub)
+- VPS Ubuntu con Docker y Compose (ver [`docs/VPS_DEPLOY.md`](docs/VPS_DEPLOY.md))
 - Node.js 20 instalado localmente
 - Git instalado localmente
 
@@ -75,86 +76,17 @@ node prisma/seed.js
 
 ---
 
-## 4. Backend: Railway
+## 4. Backend: VPS (Docker Compose)
 
-### 4.1 Crear Web Service
+El backend ya no se despliega en Railway. Usa los archivos en `deploy/` y `backend/Dockerfile` según **[`docs/VPS_DEPLOY.md`](docs/VPS_DEPLOY.md)**:
 
-1. Ir a https://railway.app → **Dashboard** → **New Project**
-2. Seleccionar **Deploy from GitHub repo**
-3. Elegir el repo `nha-kinhon`
-4. Railway detectará automáticamente Node.js
-5. Configurar:
-   - **Root Directory**: `backend`
-   - **Build Command**:
-     ```
-     npm install && npx prisma generate && npx prisma migrate deploy
-     ```
-   - **Start Command**:
-     ```
-     node index.js
-     ```
+1. Copiar `deploy/db.env.example` → `deploy/db.env` y `deploy/api.env.example` → `deploy/api.env`.
+2. Alinear usuario/contraseña/BD entre ambos archivos (`DATABASE_URL` apunta al servicio `postgres`).
+3. `docker compose -f deploy/compose.yml up -d --build`.
+4. Configurar Nginx Proxy Manager hacia `nha-kinhon-api:3000` en la red `proxy-net`.
+5. Health: `GET /api/health` en el dominio público del API.
 
-### 4.2 Variables de entorno en Railway
-
-Ir a la pestaña **Variables** del servicio y añadir:
-
-| Variable                | Valor                            | Notas                               |
-| ----------------------- | -------------------------------- | ----------------------------------- |
-| `NODE_ENV`              | `production`                     |                                     |
-| `DATABASE_URL`          | _(cadena de Supabase paso 3.2)_  | Con `?sslmode=require`             |
-| `JWT_SECRET`            | _(string generado abajo)_        |                                     |
-| `JWT_ACCESS_EXPIRES`    | `15m`                            |                                     |
-| `JWT_REFRESH_EXPIRES`   | `7d`                             |                                     |
-| `CLIENT_URL`            | _(se rellena tras crear Vercel)_ | Ej: `https://nha-kinhon.vercel.app` |
-| `STRIPE_SECRET_KEY`     | _(opcional)_                     | Cuando actives pagos                |
-| `STRIPE_WEBHOOK_SECRET` | _(opcional)_                     |                                     |
-| `CLIENT_URL`            | `http://localhost:5173`          | Temporal hasta tener Vercel         |
-
-**Generar JWT_SECRET** (ejecutar localmente):
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
-Copia el output y pégalo como valor de `JWT_SECRET`.
-
-### 4.3 Esperar el despliegue inicial
-
-Railway tardará 2-5 min en el primer deploy. Verifica que termina con **"Deployed"** y sin errores en los logs.
-
-Railway asigna un dominio tipo `https://nha-kinhon-api.up.railway.app`.
-
-### 4.4 Verificar health check
-
-```bash
-curl https://nha-kinhon-api.up.railway.app/api/health
-# Respuesta esperada: {"status":"ok","timestamp":"2026-06-27T..."}
-```
-
-### 4.5 Ejecutar seed de datos
-
-Railway no tiene Shell integrado como Render. Para ejecutar el seed:
-
-**Opción A — Railway CLI:**
-
-```bash
-# Instalar Railway CLI
-npm install -g @railway/cli
-
-# Conectar
-railway login
-
-# Ejecutar seed en el entorno de producción
-railway run node prisma/seed.js
-```
-
-**Opción B — Ejecución local contra Supabase:**
-
-```bash
-# Asegurarse que backend/.env tiene la DATABASE_URL de Supabase
-cd backend
-node prisma/seed.js
-```
+Seed opcional: `docker compose -f deploy/compose.yml exec nha-kinhon-api node prisma/seed.js`.
 
 ---
 
@@ -183,7 +115,7 @@ El archivo en la raíz del proyecto ya está configurado:
    - **Build Command**: se deja vacío (usa el de `vercel.json`)
    - **Output Directory**: se deja vacío (usa el de `vercel.json`)
 4. **Environment Variables**:
-   - `VITE_API_URL` → `https://nha-kinhon-api.up.railway.app/api`
+   - `VITE_API_URL` → `https://api.ejemplo.com/api`
 5. Click **Deploy**
 
 ### 5.3 Verificar frontend
@@ -199,9 +131,9 @@ Vercel asigna un dominio tipo `nha-kinhon.vercel.app`. Ábrelo y verifica:
 
 ## 6. Ajustar CORS
 
-1. Ir a Railway → Dashboard → proyecto → **Variables**
-2. Actualizar `CLIENT_URL` → `https://nha-kinhon.vercel.app` (el dominio real de tu proyecto en Vercel)
-3. Railway redeploy automáticamente
+1. En el VPS, editar `deploy/api.env`.
+2. Actualizar `CLIENT_URL` → `https://nha-kinhon.vercel.app` (el dominio real de tu proyecto en Vercel).
+3. Recrear el contenedor API: `docker compose -f deploy/compose.yml up -d nha-kinhon-api`.
 
 ---
 
@@ -210,9 +142,9 @@ Vercel asigna un dominio tipo `nha-kinhon.vercel.app`. Ábrelo y verifica:
 ### 7.1 Backend
 
 ```bash
-curl https://nha-kinhon-api.up.railway.app/api/health
-curl https://nha-kinhon-api.up.railway.app/api/markets
-curl https://nha-kinhon-api.up.railway.app/api/categories
+curl https://api.ejemplo.com/api/health
+curl https://api.ejemplo.com/api/markets
+curl https://api.ejemplo.com/api/categories
 ```
 
 ### 7.2 Frontend (desde el navegador)
@@ -243,18 +175,18 @@ curl https://nha-kinhon-api.up.railway.app/api/categories
 
 ## 8. Stripe Webhook
 
-Para que los pagos funcionen en producción, el webhook de Stripe debe apuntar a Railway:
+Para que los pagos funcionen en producción, el webhook de Stripe debe apuntar al dominio público del API (vía NPM):
 
 ```bash
-stripe listen --forward-to https://nha-kinhon-api.up.railway.app/api/stripe/webhook
+stripe listen --forward-to https://api.ejemplo.com/api/stripe/webhook
 ```
 
 O configurar el endpoint en el dashboard de Stripe:
 1. Ir a https://dashboard.stripe.com/webhooks
 2. **Add endpoint**
-3. Endpoint URL: `https://nha-kinhon-api.up.railway.app/api/stripe/webhook`
+3. Endpoint URL: `https://api.ejemplo.com/api/stripe/webhook`
 4. Eventos: `checkout.session.completed`, `checkout.session.async_payment_failed`
-5. Copiar el **Signing secret** y ponerlo como `STRIPE_WEBHOOK_SECRET` en Railway
+5. Copiar el **Signing secret** y ponerlo como `STRIPE_WEBHOOK_SECRET` en `deploy/api.env`
 
 ---
 
@@ -266,17 +198,16 @@ O configurar el endpoint en el dashboard de Stripe:
 2. Añadir tu dominio (ej: `nhakinhon.com`)
 3. Seguir instrucciones de configuración DNS (registro CNAME apuntando a `cname.vercel-dns.com`)
 
-### Railway
+### API (Nginx Proxy Manager en el VPS)
 
-1. Dashboard → proyecto → **Settings** → **Domains**
-2. Añadir dominio (ej: `api.nhakinhon.com`)
-3. Configurar registro CNAME en tu DNS
+1. En NPM, proxy host para `api.nhakinhon.com` → `nha-kinhon-api:3000` en `proxy-net`.
+2. DNS: registro A o CNAME hacia la IP del VPS.
 
 ### Actualizar CORS
 
-1. Railway → Variables → `CLIENT_URL` → `https://nhakinhon.com`
+1. `deploy/api.env` → `CLIENT_URL=https://nhakinhon.com`
 2. Vercel → Variables → `VITE_API_URL` → `https://api.nhakinhon.com/api`
-3. Redeploy ambos servicios
+3. Recrear contenedor API y redeploy frontend en Vercel
 
 ---
 
@@ -286,15 +217,15 @@ O configurar el endpoint en el dashboard de Stripe:
 
 Cada push a `main` dispara deploy automático.
 
-### Backend (Railway)
+### Backend (VPS)
 
-Cada push a `main` dispara deploy automático.
+Ver [`docs/VPS_DEPLOY.md`](docs/VPS_DEPLOY.md): `git pull` en el VPS y `docker compose -f deploy/compose.yml up -d --build`.
 
 Si hiciste cambios en el esquema de Prisma:
 
 1. Ejecutar `npx prisma migrate dev` localmente (crea nueva migración)
 2. Commitear y pushear la migración
-3. Railway ejecutará `npx prisma migrate deploy` en el build
+3. Tras `git pull` en el VPS, `npm start` en el contenedor ejecuta `npx prisma migrate deploy` al arrancar
 
 ---
 
@@ -304,9 +235,9 @@ Si hiciste cambios en el esquema de Prisma:
 
 Dashboard → Project → **Deployments** → última versión estable → **···** → **Promote to Production**
 
-### Railway
+### Backend (VPS)
 
-Dashboard → proyecto → **Deployments** → **Redeploy** (versión anterior)
+Volver a la imagen anterior (`docker compose` con tag/commit previo) o `git checkout` del commit estable y `up -d --build`.
 
 ---
 
@@ -314,15 +245,15 @@ Dashboard → proyecto → **Deployments** → **Redeploy** (versión anterior)
 
 | Problema                                                  | Causa                                                   | Solución                                                                                 |
 | --------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `401 Unauthorized` tras login exitoso                     | `JWT_SECRET` no coincide entre login y verificación     | Verificar que `JWT_SECRET` en Railway no cambió                                           |
-| `CORS error` en consola del navegador                     | `CLIENT_URL` no coincide con el dominio de Vercel       | Actualizar env var en Railway y redeploy                                                  |
-| Base de datos no responde (500 en cualquier endpoint)     | `DATABASE_URL` incorrecta o SSL no configurado          | Verificar que tiene `?sslmode=require` al final |
-| `PrismaClientInitializationError` en logs de Railway      | Migraciones no aplicadas                                | Build command debe ejecutar `prisma migrate deploy`                                      |
+| `401 Unauthorized` tras login exitoso                     | `JWT_SECRET` no coincide entre login y verificación     | Verificar que `JWT_SECRET` en `deploy/api.env` no cambió sin migrar sesiones              |
+| `CORS error` en consola del navegador                     | `CLIENT_URL` no coincide con el dominio de Vercel       | Actualizar `deploy/api.env` y recrear contenedor API                                      |
+| Base de datos no responde (500 en cualquier endpoint)     | `DATABASE_URL` incorrecta o Postgres caído                | Revisar `deploy/db.env` / `api.env` y logs del servicio `postgres`                        |
+| `PrismaClientInitializationError` en logs del API         | Migraciones no aplicadas                                | `docker compose logs nha-kinhon-api`; `npm start` ejecuta `prisma migrate deploy`        |
 | Frontend muestra 404 en rutas directas                    | Faltan rewrites en `vercel.json`                        | Asegurar que el archivo existe con la config correcta                                    |
-| Error `Missing required environment variable: JWT_SECRET` | `JWT_SECRET` no configurado en Railway                   | Añadirlo en Variables y redeploy                                                          |
-| Error `Cannot find module '@prisma/client'`               | `postinstall` no se ejecutó                             | Build command debe incluir `npx prisma generate`                                         |
-| Seed da error de conexión                                 | Seed ejecutado contra base local en vez de producción   | Ejecutar seed con Railway CLI o localmente con DATABASE_URL de Supabase                  |
-| El servicio en Railway se duerme (Free plan)              | Railway tiene límite de horas gratis/mes                | Usar plan Hobby ($5/mes) o Developer ($20/mes)                                            |
+| Error `Missing required environment variable: JWT_SECRET` | `JWT_SECRET` no configurado                             | Añadirlo en `deploy/api.env` y recrear contenedor                                         |
+| Error `Cannot find module '@prisma/client'`               | Imagen desactualizada o build fallido                   | `docker compose -f deploy/compose.yml build --no-cache nha-kinhon-api`                     |
+| Seed da error de conexión                                 | Seed fuera del contenedor con URL incorrecta              | `docker compose exec nha-kinhon-api node prisma/seed.js`                                   |
+| NPM no alcanza el API                                     | Contenedor fuera de `proxy-net`                           | Ver [`docs/VPS_DEPLOY.md`](docs/VPS_DEPLOY.md)                                            |
 
 ---
 
@@ -330,19 +261,9 @@ Dashboard → proyecto → **Deployments** → **Redeploy** (versión anterior)
 
 | Servicio           | Plan                        | Costo/mes  |
 | ------------------ | --------------------------- | ---------- |
-| Railway            | Free ($5 crédito, 500h/mes) | $0         |
-| Supabase           | Free (500MB DB)             | $0         |
+| VPS (API + Postgres) | según proveedor             | variable   |
 | Vercel             | Free (100GB ancho de banda) | $0         |
-| **Total MVP**      |                             | **$0/mes** |
-
-Para evitar límites y tener mejor rendimiento:
-
-| Servicio             | Plan                            | Costo/mes       |
-| -------------------- | ------------------------------- | --------------- |
-| Railway              | Hobby ($5, sin sleeps)          | $5              |
-| Supabase             | Pro ($25, 8GB DB)               | $25             |
-| Vercel               | Pro ($20, opcional)             | $0-20           |
-| **Total producción** |                                 | **~$30-50/mes** |
+| **Total MVP**      |                             | **coste VPS + $0 Vercel** |
 
 ---
 
@@ -362,10 +283,10 @@ Para evitar límites y tener mejor rendimiento:
 - [ ] Supabase: proyecto creado con DATABASE_URL anotada
 - [ ] Backend: migraciones aplicadas contra Supabase
 - [ ] Backend: seed ejecutado contra Supabase
-- [ ] Backend: health check responde 200 desde Railway
+- [ ] Backend: health check responde 200 desde el dominio público del API
 - [ ] Frontend: build exitoso sin errores
 - [ ] Frontend: recarga en ruta anidada no da 404
-- [ ] Autenticación: login funciona contra Railway
+- [ ] Autenticación: login funciona contra el API en producción
 - [ ] Autenticación: registro funciona
 - [ ] Autenticación: sesión persiste al recargar
 - [ ] CORS: frontend puede llamar al backend sin errores

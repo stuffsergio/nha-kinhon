@@ -1,0 +1,46 @@
+# Nha Kinhon — backend + PostgreSQL en VPS (Ubuntu + Docker Compose).
+# Tráfico HTTPS: Nginx Proxy Manager en la red externa `proxy-net` → nha-kinhon-api:3000
+# Sin puertos publicados en el host por defecto (el puerto 3000 del host suele estar ocupado).
+
+name: nha-kinhon
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file:
+      - db.env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - nha-kinhon-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  nha-kinhon-api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: nha-kinhon-api:local
+    restart: unless-stopped
+    env_file:
+      - api.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - nha-kinhon-internal
+      - proxy-net
+
+networks:
+  nha-kinhon-internal:
+    driver: bridge
+  proxy-net:
+    external: true
+
+volumes:
+  postgres_data:
