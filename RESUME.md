@@ -30,7 +30,7 @@ La diáspora guineana en Europa (Portugal, España, Francia, Reino Unido) y Áfr
 | **Iconos** | Lucide React | — |
 | **Animación** | Framer Motion | v12 |
 | **Lenguaje** | JavaScript (ESM, frontend y backend) | — |
-| **Hosting** | Vercel (frontend) + Railway (backend) + Supabase (PostgreSQL) | — |
+| **Hosting** | Vercel (frontend) + VPS Docker Compose (backend + PostgreSQL 16) | — |
 
 ---
 
@@ -540,7 +540,7 @@ VITE_API_URL=http://localhost:3000/api
 
 ### Producción
 - **Frontend**: Vercel (import desde GitHub, build automático, SPA rewrites en `vercel.json`)
-- **Backend**: Railway (Node.js Web Service, autodeploy desde GitHub)
+- **Backend**: VPS Ubuntu, Docker Compose (`deploy/compose.yml`, ver `docs/VPS_DEPLOY.md`)
 - **Base de datos**: Supabase (PostgreSQL con SSL)
 - **Build**: `npm run build` (Vite) → carpeta `dist/`
 - **Build backend**: `npm install && npx prisma generate && npx prisma migrate deploy`
@@ -549,8 +549,8 @@ VITE_API_URL=http://localhost:3000/api
 
 ### URLs de Producción
 - Frontend: `https://nhakinhon.com` (o dominio personalizado)
-- Backend: `https://nha-kinhon-api.up.railway.app`
-- Health check: `https://nha-kinhon-api.up.railway.app/api/health`
+- Backend: dominio público del API en el VPS (p. ej. `https://api.nhakinhon.com`)
+- Health check: `GET /api/health` en ese dominio (ver `docs/VPS_DEPLOY.md`)
 
 ---
 

@@ -12,6 +12,8 @@ dist
 dist-ssr
 .env
 .env.local
+deploy/db.env
+deploy/api.env
 *.local
 
 # Editor directories and files

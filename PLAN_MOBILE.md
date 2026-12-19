@@ -11,7 +11,7 @@
 | Notificaciones | **Firebase Cloud Messaging (FCM)**          |
 | Pagos          | Stripe SDK para React Native (`@stripe/stripe-react-native`) |
 | Mapas          | `react-native-maps` con OpenStreetMap (o Google Maps en Android) |
-| Backend        | **Mismo backend Express + Prisma + Neon** (Railway) |
+| Backend        | **Mismo backend Express + Prisma** (VPS Docker Compose) |
 | Auth           | JWT (access 15m + refresh 7d cookie) - mismo flujo que web |
 | Fonts          | SF Pro (licencia propia) o **Inter** como sustituto open-source |
 | Build          | EAS Build (Expo Application Services)       |
